@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FoldKeys</string>
+    <string name="cursor_service_label">FoldKeys touchpad</string>
+    <string name="accessibility_description">Afișează cursorul și trimite atingerile, scroll-ul și drag-ul din touchpad-ul FoldKeys. Nu citește conținutul ecranului.</string>
+</resources>
