@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -88,6 +89,15 @@ class MainActivity : Activity() {
             prefs.edit().putInt("height_pct", 30 + p).apply()
         })
         col.addView(label("Se aplică data viitoare când apare tastatura.", 12f, 0))
+
+        val keep = Switch(this)
+        keep.text = "Panou permanent (tastatura și touchpad-ul rămân pe ecran până le ascund cu ▼ sau cu săgeata din bara de navigare; revin cu butonul KB)"
+        keep.isChecked = prefs.getBoolean("keep_visible", true)
+        keep.setPadding(0, dp(16), 0, dp(4))
+        keep.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("keep_visible", checked).apply()
+        }
+        col.addView(keep)
 
         col.addView(label("Câmp de test", 16f, 20))
         val test = EditText(this)
