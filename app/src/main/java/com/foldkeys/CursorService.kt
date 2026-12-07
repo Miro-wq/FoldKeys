@@ -20,7 +20,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -71,7 +73,6 @@ class CursorService : AccessibilityService() {
     private var handleSize = 0
 
     private var panelWanted = true
-    private var suspended = false
     private var imeShown = false
     private var imeLeft = -1
     private var imeRight = -1
@@ -92,20 +93,14 @@ class CursorService : AccessibilityService() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    suspended = true
-                    refreshUi()
-                }
-
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
-                    val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-                    suspended = km.isKeyguardLocked
-                    refreshUi()
-                }
-
-                else -> {}
-            }
+            // pozitia raportata de tastatura poate fi nesigura dupa blocare / deblocare: o recitim
+            imeLeft = -1
+            imeRight = -1
+            imeBottom = -1
+            refreshUi()
+            // starea ecranului de blocare se schimba cu intarziere: reverificam de cateva ori
+            mainHandler.postDelayed({ refreshUi() }, 400)
+            mainHandler.postDelayed({ refreshUi() }, 1500)
         }
     }
 
@@ -124,6 +119,9 @@ class CursorService : AccessibilityService() {
         super.onServiceConnected()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("foldkeys", MODE_PRIVATE)
+
+        // in modul "doar cu KB" panoul porneste ascuns (se vede doar butonul KB)
+        panelWanted = !manualOpen()
 
         val s = fullScreenSize(this)
         x = s.x / 2f
@@ -259,6 +257,7 @@ class CursorService : AccessibilityService() {
             // nu era inregistrat
         }
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+        mainHandler.removeCallbacks(watchdog)
         setPanelAttached(false)
         setHandleAttached(false)
         val cv = cursorView
@@ -276,6 +275,15 @@ class CursorService : AccessibilityService() {
 
     private fun keepVisible() = prefs.getBoolean("keep_visible", true)
 
+    /** True daca panoul se deschide doar la apasarea butonului KB (nu si la focus pe un camp de text). */
+    fun manualOpen(): Boolean = prefs.getBoolean("manual_open", true)
+
+    /**
+     * Cat timp panoul e ascuns in modul "doar cu KB", fereastra tastaturii ramane minuscula
+     * (1px), ca sa nu lase un gol pe ecran cand atingi un camp de text.
+     */
+    fun spacerFull(): Boolean = !manualOpen() || panelWanted
+
     fun isWide() = resources.configuration.screenWidthDp >= 600
 
     private fun ourImeCurrent(): Boolean {
@@ -286,10 +294,13 @@ class CursorService : AccessibilityService() {
     /** True daca tastatura + touchpad-ul se afiseaza ca panou permanent peste ecran. */
     fun overlayActive(): Boolean = keepVisible() && isWide() && ourImeCurrent()
 
-    /** Tastatura (fereastra IME) a aparut: aducem panoul inapoi daca fusese ascuns. */
+    /**
+     * Tastatura (fereastra IME) a aparut (ex. focus pe un camp de text). In modul normal
+     * aducem panoul inapoi; in modul "doar cu KB" il lasam cum e.
+     */
     fun onImeShown() {
         imeShown = true
-        panelWanted = true
+        if (!manualOpen()) panelWanted = true
         refreshUi()
     }
 
@@ -330,14 +341,37 @@ class CursorService : AccessibilityService() {
     /** [left, right, bottom] al zonei in care sta panoul, in coordonate de ecran. */
     private fun areaBounds(): IntArray {
         val s = fullScreenSize(this)
-        val left = if (imeLeft >= 0) imeLeft else 0
-        val right = if (imeRight > left) imeRight else s.x
-        val bottom = if (imeBottom > 0) imeBottom else s.y - navBarHeight()
+        // o pozitie raportata gresit (ex. in timpul deblocarii, cand fereastra tastaturii nu e
+        // inca asezata) ar scoate panoul / butonul KB din ecran: o ignoram
+        val left = if (imeLeft in 0 until s.x) imeLeft else 0
+        val right = if (imeRight > left && imeRight <= s.x) imeRight else s.x
+        val bottom = if (imeBottom >= s.y / 2 && imeBottom <= s.y) imeBottom else s.y - navBarHeight()
         return intArrayOf(left, right, bottom)
     }
 
+    private val watchdog = Runnable { refreshUi() }
+
     private fun refreshUi() {
+        try {
+            refreshUiInner()
+        } catch (e: Exception) {
+            // o eroare aici nu trebuie sa opreasca serviciul de accesibilitate
+            Log.e("FoldKeys", "refreshUi a esuat", e)
+        }
+    }
+
+    private fun refreshUiInner() {
         if (!::prefs.isInitialized || cursorView == null) return
+        mainHandler.removeCallbacks(watchdog)
+
+        // starea ecranului se citeste direct, nu din broadcast-uri (care pot lipsi sau veni prea devreme)
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val interactive = pm.isInteractive
+        val suspended = !interactive || km.isKeyguardLocked
+        // cat timp ecranul e pornit dar blocat, verificam din 1s in 1s pana la deblocare
+        if (suspended && interactive) mainHandler.postDelayed(watchdog, 1000)
+
         val overlay = overlayActive()
         val showPanel = overlay && panelWanted && !suspended
         val showHandle = overlay && !panelWanted && !suspended
@@ -348,6 +382,9 @@ class CursorService : AccessibilityService() {
             ((overlay && panelWanted) || (!overlay && imeShown && isWide()))
         cursorView?.visibility = if (showCursor) View.VISIBLE else View.GONE
         if (showCursor) updateCursorPosition()
+
+        // fereastra tastaturii isi ajusteaza inaltimea (plina / 1px) dupa starea panoului
+        KeyboardService.instance?.refreshHost()
     }
 
     private fun setPanelAttached(show: Boolean) {

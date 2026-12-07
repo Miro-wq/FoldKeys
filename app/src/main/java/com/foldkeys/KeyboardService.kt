@@ -63,12 +63,19 @@ class KeyboardService : InputMethodService() {
         return frame
     }
 
+    /** Apelata de CursorService cand se schimba starea panoului (apare / se ascunde). */
+    fun refreshHost() {
+        updateHost()
+    }
+
     /** mod 1 = spatiu transparent (panoul e overlay); mod 2 = tastatura afisata aici. */
     private fun updateHost() {
         val frame = host ?: return
-        val overlay = CursorService.instance?.overlayActive() == true
+        val svc = CursorService.instance
+        val overlay = svc?.overlayActive() == true
         val mode = if (overlay) 1 else 2
-        val h = panelHeightPx(this)
+        // panou ascuns in modul "doar cu KB": 1px, fara gol pe ecran; altfel inaltimea setata
+        val h = if (overlay && !svc!!.spacerFull()) 1 else panelHeightPx(this)
         if (mode == hostMode && h == hostHeight) {
             hostedPanel?.setTouchpadVisible(isWide())
             return

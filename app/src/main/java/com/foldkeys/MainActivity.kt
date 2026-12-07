@@ -94,10 +94,22 @@ class MainActivity : Activity() {
         keep.text = "Panou permanent (tastatura și touchpad-ul rămân pe ecran până le ascund cu ▼ sau cu săgeata din bara de navigare; revin cu butonul KB)"
         keep.isChecked = prefs.getBoolean("keep_visible", true)
         keep.setPadding(0, dp(16), 0, dp(4))
+        col.addView(keep)
+
+        val manual = Switch(this)
+        manual.text = "Deschide panoul doar cu butonul KB (nu mai apare singur la focus pe un câmp de text; dacă e oprit, apare și la focus)"
+        manual.isChecked = prefs.getBoolean("manual_open", true)
+        manual.isEnabled = keep.isChecked
+        manual.setPadding(0, dp(12), 0, dp(4))
+        manual.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("manual_open", checked).apply()
+        }
+        col.addView(manual)
+
         keep.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("keep_visible", checked).apply()
+            manual.isEnabled = checked
         }
-        col.addView(keep)
 
         col.addView(label("Câmp de test", 16f, 20))
         val test = EditText(this)
